@@ -24,6 +24,12 @@ h1 small{display:block;font-size:.45em;opacity:.6;letter-spacing:.1em}
 .charas button{width:68px;height:68px;font-size:40px;border-radius:20px;background:var(--card);
   box-shadow:0 4px 0 var(--line)}
 .charas button.sel{outline:5px solid var(--R);transform:translateY(-3px)}
+.modes{display:flex;gap:12px;flex-wrap:wrap;justify-content:center}
+.modes button{display:flex;align-items:center;gap:8px;padding:10px 20px;border-radius:24px;background:var(--card);
+  box-shadow:0 4px 0 var(--line);font-size:20px;font-weight:700}
+.modes button .ico{font-size:32px}
+.modes button.sel{outline:5px solid var(--U);transform:translateY(-3px)}
+body.step .board{cursor:pointer}
 .worlds{display:grid;gap:14px;width:min(720px,100%)}
 .world{background:var(--card);border-radius:24px;padding:14px 16px;box-shadow:0 5px 0 var(--line);
   display:flex;align-items:center;gap:14px;flex-wrap:wrap}
@@ -136,6 +142,7 @@ body.running .go{pointer-events:none;opacity:.6}
 <section class="screen on" id="home">
   <h1>おさんぽプログラミング<small>カードを ならべて ゴールまで いこう</small></h1>
   <div class="charas" id="charas"></div>
+  <div class="modes" id="modes"></div>
   <div class="worlds" id="worlds"></div>
 </section>
 
@@ -211,7 +218,7 @@ const CHARAS = ['🤖','🐱','🐧','🦖','🐶'];
 const KEY = 'osanpo-programming-v1';
 const ARROW = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9.5h10V4.5l8 7.5-8 7.5v-5H3z" fill="currentColor" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/></svg>';
 
-let save = { cleared:{}, chara:'🤖', sound:true };
+let save = { cleared:{}, chara:'🤖', sound:true, mode:'batch' };   // mode: step=すぐうごく / batch=まとめてうごく
 try { Object.assign(save, JSON.parse(localStorage.getItem(KEY) || '{}')); } catch(e){}
 function persist(){ try { localStorage.setItem(KEY, JSON.stringify(save)); } catch(e){} }
 
@@ -257,6 +264,15 @@ function renderHome(){
     b.onclick = () => { save.chara = c; persist(); sfx.pi(); renderHome(); };
     $('#charas').appendChild(b);
   });
+  // 🐣 すぐうごく（1まい おくと すぐ 1ぽ）／ 🐥 まとめてうごく（ならべてから ▶）
+  $('#modes').innerHTML = '';
+  [['step','🐣','すぐ うごく'], ['batch','🐥','まとめて うごく']].forEach(([m, ico, name]) => {
+    const b = document.createElement('button');
+    b.innerHTML = `<span class="ico">${ico}</span>${name}`;
+    if (save.mode === m) b.classList.add('sel');
+    b.onclick = () => { save.mode = m; persist(); sfx.pi(); renderHome(); };
+    $('#modes').appendChild(b);
+  });
   $('#worlds').innerHTML = '';
   WORLDS.forEach((w, wi) => {
     const box = document.createElement('div'); box.className = 'world';
@@ -290,6 +306,8 @@ function openStage(wi, si){
   prog = []; sel = -1; bad = -1; extra = []; trail = [];
   $('#undoBtn').classList.remove('pulse');
   $('#label').textContent = `${wi+1}-${si+1}`;
+  document.body.classList.toggle('step', isStep());
+  $('#goBtn').textContent = isStep() ? '▶ もういちど' : '▶ スタート';
   show('game');
   buildBoard(); renderProg(); renderPalette(); resetChara(true);
 }
@@ -345,7 +363,7 @@ function cardEl(d, tag='div'){
 
 function renderProg(){
   const box = $('#prog'); box.innerHTML = '';
-  for (let i = 0; i < stage.slots; i++){
+  for (let i = 0; i < slotCount(); i++){
     const c = prog[i];
     if (c){
       const el = cardEl(c.d, 'button');
@@ -355,8 +373,8 @@ function renderProg(){
       if (i === bad) el.classList.add('bad');
       if (extra.includes(i)) el.classList.add('extra');
       if (i === justAdded) el.classList.add('pop');
-      // タップで「えらぶ」→ 下のカードを押すと いれかわる
-      el.onclick = () => { sel = (sel === i) ? -1 : i; edited(); sfx.pi(); renderProg(); };
+      // タップで「えらぶ」→ 下のカードを押すと いれかわる（すぐうごくモードでは えらばない）
+      el.onclick = () => { if (isStep()) return; sel = (sel === i) ? -1 : i; edited(); sfx.pi(); renderProg(); };
       box.appendChild(el);
     } else {
       const s = document.createElement('div'); s.className = 'slot';
@@ -373,6 +391,7 @@ function renderPalette(){
   w.cards.forEach(d => {
     const b = cardEl(d, 'button');
     b.onclick = () => {
+      if (isStep()) return stepMove(d);
       edited();
       if (sel >= 0){ prog[sel] = { d, n:prog[sel].n }; justAdded = sel; sel = -1; sfx.pi(); renderProg(); return; }
       if (prog.length >= stage.slots){ sfx.no(); speak('もう いっぱいだよ'); flash($('#prog'), 'full'); return; }
@@ -380,7 +399,7 @@ function renderPalette(){
     };
     box.appendChild(b);
   });
-  if (w.rep){
+  if (w.rep && !isStep()){
     box.insertAdjacentHTML('beforeend', '<span class="sep"></span>');
     [2, 3].forEach(n => {
       const b = document.createElement('button'); b.className = 'repbtn'; b.textContent = `×${n}`;
@@ -425,7 +444,7 @@ function showBubble(text){
 
 async function run(){
   if (running) return;
-  if (!prog.length){ sfx.no(); speak('カードを ならべてね'); flash($('#prog'), 'full'); return; }
+  if (!prog.length){ sfx.no(); speak(isStep() ? 'やじるしを おしてみよう' : 'カードを ならべてね'); flash($('#prog'), 'full'); return; }
   running = true; document.body.classList.add('running');
   sel = -1; edited(); renderProg(); clearFeet(); resetChara(true);
   await sleep(300);
@@ -512,6 +531,71 @@ function confetti(){
   }
 }
 
+/* ========== 🐣 すぐうごくモード ==========
+   やじるしを おす（または キャラの となりの マスを タップ）と、
+   カードが 1まい ならんで、キャラが すぐ 1ぽ うごく。
+   ゴールしたら ならんだ カードで もういちど あるいて みせる */
+const STEP_MAX = 12;
+function isStep(){ return save.mode === 'step'; }
+function slotCount(){ return isStep() ? Math.min(STEP_MAX, Math.max(stage.slots, prog.length)) : stage.slots; }
+let stepping = false;
+
+async function stepMove(d){
+  if (running || stepping) return;
+  if (prog.length >= STEP_MAX){ sfx.no(); speak('もう いっぱいだよ'); flash($('#prog'), 'full'); return; }
+  const [dx, dy] = DIRS[d], nx = pos.x + dx, ny = pos.y + dy;
+  face(d);
+  if (ny < 0 || ny >= grid.length || nx < 0 || nx >= grid[0].length || grid[ny][nx] === '#'){
+    sfx.bump(); speak('そっちは いけないよ');
+    charaEl.classList.remove('shake'); charaEl.offsetWidth; charaEl.classList.add('shake');
+    setTimeout(() => charaEl.classList.remove('shake'), 500);
+    return;
+  }
+  stepping = true;
+  prog.push({ d, n:1 }); justAdded = prog.length - 1; renderProg();
+  makeFoot(pos, d, true);
+  pos = { x:nx, y:ny }; place(); sfx.step(prog.length - 1);
+  await sleep(450);
+  if (grid[ny][nx] === 'A' && !taken.has(`${nx}-${ny}`)){
+    taken.add(`${nx}-${ny}`); $(`#a${nx}-${ny}`).classList.add('got'); sfx.apple();
+  }
+  stepping = false;
+  if (nx === goal.x && ny === goal.y){
+    if (taken.size < apples.length){ speak('りんごも とってね'); showBubble('🍎？'); return; }
+    // ゴール！ → ならべた カードで もういちど
+    speak('ゴール！ カードで もういちど あるいて みよう'); showBubble('🎉');
+    stepping = true;              // まっている あいだは うごかさない
+    await sleep(2200);
+    stepping = false;
+    if (!running) run();
+  }
+}
+
+/* カードの とおりに キャラと あしあとを すぐ ならべなおす（けしたとき・ヒントのあと） */
+function syncStep(){
+  clearFeet(); resetChara(true);
+  let last = 'R';
+  prog.forEach(c => {
+    for (let t = 0; t < c.n; t++){
+      makeFoot(pos, c.d, true);
+      pos = { x:pos.x + DIRS[c.d][0], y:pos.y + DIRS[c.d][1] };
+      const k = `${pos.x}-${pos.y}`;
+      if (grid[pos.y][pos.x] === 'A' && !taken.has(k)){ taken.add(k); $(`#a${k}`).classList.add('got'); }
+      last = c.d;
+    }
+  });
+  face(last); place(true);
+}
+
+/* キャラの となりの マスを タップ → その むきに 1ぽ */
+$('#board').addEventListener('click', e => {
+  if (!isStep() || running || stepping) return;
+  const r = $('#board').getBoundingClientRect();
+  const x = Math.floor((e.clientX - r.left) / cell), y = Math.floor((e.clientY - r.top) / cell);
+  const d = Object.keys(DIRS).find(k => pos.x + DIRS[k][0] === x && pos.y + DIRS[k][1] === y);
+  if (d) stepMove(d);
+});
+
 /* ========== ヒント ==========
    こたえの みちを うすい キャラが ゆっくり あるいて、
    とおった ところに カードと おなじ いろの やじるしを のこす */
@@ -569,6 +653,7 @@ async function hint(){
   await sleep(500);
   g.remove(); charaEl.style.opacity = '';
   running = false; document.body.classList.remove('running');
+  if (isStep()) syncStep();   // すぐうごくモードは ヒントの まえの ばしょに もどす
   // やじるしは しばらく のこして から きえる
   setTimeout(() => board.querySelectorAll('.hintfoot').forEach(f => {
     f.classList.add('out'); setTimeout(() => f.remove(), 800);
@@ -580,6 +665,10 @@ $('#hintBtn').onclick = hint;
 $('#goBtn').onclick = run;
 // ⬅️ = えらんでいる カードを けす（えらんでいなければ さいごの 1まい）
 $('#undoBtn').onclick = () => {
+  if (isStep()){   // 1ぽ もどる
+    if (running || stepping || !prog.length) return;
+    prog.pop(); edited(); sfx.pi(); renderProg(); syncStep(); return;
+  }
   // あまった カードが あるときは、1まい けすごとに のこりを はいいろの まま にする
   const rest = extra.length ? extra.slice(0, -1) : [];
   if (sel >= 0) prog.splice(sel, 1); else prog.pop();
@@ -587,7 +676,11 @@ $('#undoBtn').onclick = () => {
   if (rest.length) $('#undoBtn').classList.add('pulse');
   sfx.pi(); renderProg();
 };
-$('#clearBtn').onclick = () => { prog = []; sel = -1; edited(); sfx.pi(); renderProg(); };
+$('#clearBtn').onclick = () => {
+  if (stepping) return;
+  prog = []; sel = -1; edited(); sfx.pi(); renderProg();
+  if (isStep()) syncStep();
+};
 $('#homeBtn').onclick = () => { if (running) return; renderHome(); show('home'); };
 $('#ovHome').onclick = () => { $('#overlay').classList.remove('on'); renderHome(); show('home'); };
 $('#ovNext').onclick = () => { sfx.pi(); nextStage(); };
