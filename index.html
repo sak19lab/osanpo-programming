@@ -55,6 +55,16 @@ body.step .board{cursor:pointer}
 .cell.path{background:var(--ground);border:2px solid #f5dcb2}
 .cell.wall{background:var(--grass)}
 .cell.start{background:#ffeccc}
+/* ワープ：おなじ いろの 🌀 に とぶ */
+.cell.warpO{background:#d8ecff;border-color:#8fc4ff}
+.cell.warpP{background:#ffe0ec;border-color:#ff9dc0}
+.cell.warpP span{filter:hue-rotate(130deg) saturate(1.6)}
+.cell.warpO span,.cell.warpP span{display:inline-block;animation:spin 5s linear infinite}
+@keyframes spin{to{rotate:-360deg}}
+.chara.wout span{animation:wout .35s ease-in forwards}
+.chara.wpop span{animation:wpop .35s ease-out}
+@keyframes wout{to{scale:0;rotate:360deg}}
+@keyframes wpop{from{scale:0;rotate:-360deg}}
 .topr{display:flex;gap:10px}
 #hintBtn{background:#fff6c2}
 #hintBtn.nudge{animation:hop .7s ease-in-out infinite;outline:4px solid #ffc93c}
@@ -218,6 +228,7 @@ body.step .controls .lb{display:block;font-size:16px;font-weight:700}
 <script>
 /* ========== ステージ ==========
    S=スタート G=ゴール A=りんご #=き .=みち
+   O・P=ワープ（おなじ もじ どうしが つながる）
    slots=ならべられる カードの まいすう */
 const WORLDS = [
   { name:'はじめのいっぽ', icon:'👣', cards:['R'], stages:[
@@ -239,6 +250,16 @@ const WORLDS = [
     { map:['S.....G'],                      slots:2 },
     { map:['S...','###.','###.','###G'],    slots:2 },
     { map:['S..A','###.','G...'],           slots:3 },
+  ]},
+  { name:'ワープ', icon:'🌀', cards:['L','U','D','R'], stages:[
+    { map:['S.O#O.G'],                      slots:4 },
+    { map:['S.O','###','O.#','#.G'],        slots:6 },
+    { map:['GSO','###','OA#'],              slots:6 },   // いって、とって、かえってくる
+  ]},
+  { name:'いろいろ ワープ', icon:'🌈', cards:['L','U','D','R'], stages:[
+    { map:['S.O','###','O.P','###','P.G'],  slots:7 },
+    { map:['O.S.P','#####','OG#P.'],        slots:5 },   // どっちの いろに はいる？
+    { map:['OSP##','#####','OG#PA'],        slots:8 },
   ]},
 ];
 
@@ -272,6 +293,7 @@ const sfx = {
   step: (i) => tone(500 + (i % 5) * 70, .1, 'triangle', .2),
   bump: () => { tone(160, .25, 'sawtooth', .12); tone(120, .3, 'sawtooth', .1, .12); },
   apple:() => { tone(880, .1); tone(1320, .15, 'sine', .18, .08); },
+  warp: () => [400,600,900,1300].forEach((f,i) => tone(f, .12, 'sine', .15, i * .07)),
   win:  () => [523,659,784,1047].forEach((f,i) => tone(f, .25, 'triangle', .2, i * .12)),
   no:   () => tone(220, .15, 'square', .06),
 };
@@ -329,6 +351,8 @@ function edited(){ bad = -1; extra = []; $('#undoBtn').classList.remove('pulse')
 function introText(){
   if (W === 1) return 'きの ところは とおれないよ。みちを あるいて、ゴールまで いこう';
   if (W === 2) return 'りんごを とってから、ゴールへ いこう';
+  if (W === 4) return 'ぐるぐるに のると、ワープするよ。ゴールまで いこう';
+  if (W === 5) return 'おなじ いろの ぐるぐるに ワープするよ。ゴールまで いこう';
   if (isStep()) return 'やじるしを おして、ゴールまで いこう';
   if (W === 3) return 'おなじ むきに なんども すすむ ときは、きいろい カードも つかってみよう';
   return 'やじるしの カードを ならべて、スタートを おしてね';
@@ -351,7 +375,7 @@ function openStage(wi, si){
   show('game');
   buildBoard(); renderProg(); renderPalette(); resetChara(true);
   misses = 0; nudgeOff(); armIdle();
-  if (si === 0 && wi < 3) speak(introText());
+  if (si === 0 && wi !== 3) speak(introText());
 }
 
 function buildBoard(){
@@ -371,12 +395,33 @@ function buildBoard(){
     d.style.left = x * cell + 'px'; d.style.top = y * cell + 'px';
     d.dataset.k = `${x}-${y}`;
     d.textContent = { '#':'🌳', G:'🏁', A:'🍎' }[c] || '';
+    if (c === 'O' || c === 'P'){ d.classList.add('warp' + c); d.innerHTML = '<span>🌀</span>'; }
     if (c === 'A') d.id = `a${x}-${y}`;
     board.appendChild(d);
   }));
   charaEl = document.createElement('div'); charaEl.className = 'chara';
   charaEl.innerHTML = '<span></span>'; charaEl.firstChild.textContent = save.chara;
   board.appendChild(charaEl);
+}
+
+/* ワープの でぐち（ワープで なければ null） */
+function warpExit(x, y){
+  const c = grid[y][x];
+  if (c !== 'O' && c !== 'P') return null;
+  for (let j = 0; j < grid.length; j++) for (let i = 0; i < grid[0].length; i++)
+    if (grid[j][i] === c && (i !== x || j !== y)) return { x:i, y:j };
+  return null;
+}
+/* くるくる きえて、でぐちから くるくる でてくる */
+async function warpAnim(el, jump){
+  sfx.warp(); el.classList.add('wout'); await sleep(350);
+  jump(); el.classList.remove('wout'); el.classList.add('wpop'); await sleep(350);
+  el.classList.remove('wpop');
+}
+async function warpChara(){
+  const to = warpExit(pos.x, pos.y); if (!to) return;
+  showNear(false);
+  await warpAnim(charaEl, () => { pos = to; place(true); });
 }
 
 function place(instant){
@@ -518,6 +563,7 @@ async function run(){
         makeFoot(pos, c.d, true);
         pos = { x:nx, y:ny }; place(); sfx.step(steps++);
         await sleep(600);
+        await warpChara();
         if (grid[ny][nx] === 'A' && !taken.has(`${nx}-${ny}`)){
           taken.add(`${nx}-${ny}`); $(`#a${nx}-${ny}`).classList.add('got'); sfx.apple();
           await sleep(150);
@@ -611,6 +657,7 @@ async function stepMove(d){
   makeFoot(pos, d, true);
   pos = { x:nx, y:ny }; place(); sfx.step(prog.length - 1);
   await sleep(450);
+  await warpChara();
   if (grid[ny][nx] === 'A' && !taken.has(`${nx}-${ny}`)){
     taken.add(`${nx}-${ny}`); $(`#a${nx}-${ny}`).classList.add('got'); sfx.apple();
   }
@@ -635,6 +682,7 @@ function syncStep(){
     for (let t = 0; t < c.n; t++){
       makeFoot(pos, c.d, true);
       pos = { x:pos.x + DIRS[c.d][0], y:pos.y + DIRS[c.d][1] };
+      pos = warpExit(pos.x, pos.y) || pos;
       const k = `${pos.x}-${pos.y}`;
       if (grid[pos.y][pos.x] === 'A' && !taken.has(k)){ taken.add(k); $(`#a${k}`).classList.add('got'); }
       last = c.d;
@@ -667,8 +715,9 @@ function solve(){
       return dirs;
     }
     for (const d of ['R','D','L','U']){
-      const nx = x + DIRS[d][0], ny = y + DIRS[d][1];
+      let nx = x + DIRS[d][0], ny = y + DIRS[d][1];
       if (ny < 0 || ny >= H || nx < 0 || nx >= WD || grid[ny][nx] === '#') continue;
+      const to = warpExit(nx, ny); if (to){ nx = to.x; ny = to.y; }
       const i = idx.get(`${nx}-${ny}`), nm = i === undefined ? m : m | (1 << i);
       const nk = `${nx},${ny},${nm}`;
       if (!prev.has(nk)){ prev.set(nk, [`${x},${y},${m}`, d]); q.push([nx, ny, nm]); }
@@ -724,6 +773,8 @@ async function hint(){
     p = { x:p.x + DIRS[d][0], y:p.y + DIRS[d][1] }; put();
     tone(700 + i * 40, .12, 'sine', .12);
     await sleep(950);
+    const to = warpExit(p.x, p.y);
+    if (to) await warpAnim(g, () => { p = to; put(true); });
   }
   await sleep(500);
   g.remove(); charaEl.style.opacity = '';
