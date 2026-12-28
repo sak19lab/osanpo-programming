@@ -30,6 +30,10 @@ h1 small{display:block;font-size:.45em;opacity:.6;letter-spacing:.1em}
 .modes button .ico{font-size:32px}
 .modes button.sel{outline:5px solid var(--U);transform:translateY(-3px)}
 body.step .board{cursor:pointer}
+/* すぐうごくモード：となりの すすめる マスを ふんわり ひからせる */
+.cell.near::after{content:"";position:absolute;inset:5px;border-radius:12px;pointer-events:none;
+  box-shadow:0 0 0 4px #ffc93c,0 0 14px 4px #ffe27a;animation:glow 1.6s ease-in-out infinite}
+@keyframes glow{0%,100%{opacity:.25}50%{opacity:.95}}
 .worlds{display:grid;gap:14px;width:min(720px,100%)}
 .world{background:var(--card);border-radius:24px;padding:14px 16px;box-shadow:0 5px 0 var(--line);
   display:flex;align-items:center;gap:14px;flex-wrap:wrap}
@@ -53,12 +57,14 @@ body.step .board{cursor:pointer}
 .cell.start{background:#ffeccc}
 .topr{display:flex;gap:10px}
 #hintBtn{background:#fff6c2}
+#hintBtn.nudge{animation:hop .7s ease-in-out infinite;outline:4px solid #ffc93c}
+#soundBtn.pulse{animation:hop .5s}
 .chara.ghost{opacity:.5;transition:transform .8s ease-in-out;z-index:3}
 .foot{position:absolute;width:var(--cell);height:var(--cell);display:flex;align-items:center;justify-content:center;
   z-index:1;pointer-events:none;transition:opacity .8s}
 .foot svg{width:42%;height:42%;filter:drop-shadow(0 2px 0 rgba(0,0,0,.15))}
 .foot.out{opacity:0}
-body.running #hintBtn{pointer-events:none;opacity:.55}
+body.running #hintBtn,body.running #earBtn{pointer-events:none;opacity:.55}
 .cell.got{animation:pop .4s forwards}
 @keyframes pop{50%{transform:scale(1.5)}100%{transform:scale(0);opacity:0}}
 .chara{position:absolute;left:0;top:0;width:var(--cell);height:var(--cell);display:flex;align-items:center;justify-content:center;
@@ -104,6 +110,7 @@ body.running #hintBtn{pointer-events:none;opacity:.55}
 .go:active{transform:translateY(4px);box-shadow:0 2px 0 #c63a57}
 body.running .palette,body.running .controls .round,body.running .prog{pointer-events:none;opacity:.55}
 body.running .go{pointer-events:none;opacity:.6}
+.controls .lb{display:none}
 
 /* ---------- clear overlay ---------- */
 .overlay{position:fixed;inset:0;background:rgba(255,248,236,.85);display:none;align-items:center;justify-content:center;z-index:10}
@@ -134,6 +141,28 @@ body.running .go{pointer-events:none;opacity:.6}
   .round{width:46px;height:46px;font-size:22px}
   .side{gap:10px}
 }
+@media (max-width:380px){
+  .top,.topr{gap:6px}
+  .top .round{width:46px;height:46px}
+  .label{padding:6px 14px}
+}
+/* すぐうごくモードの ボタン（まちがえて さわらないよう、やじるしから はなす） */
+body.step #goBtn{display:none}
+body.step .prog{min-width:min(320px,100%)}
+body.step .controls{gap:28px;margin-top:16px}
+body.step .controls .round{width:148px;height:84px;border-radius:26px;display:flex;flex-direction:column;
+  align-items:center;justify-content:center;gap:2px;font-size:34px;line-height:1.1}
+body.step .controls .lb{display:block;font-size:16px;font-weight:700}
+@media (max-width:380px){
+  body.step .controls{gap:20px}
+  body.step .controls .round{width:132px}
+}
+@media (orientation:landscape) and (max-height:560px){
+  body.step .controls{margin-top:8px}
+  body.step .controls .round{width:128px;height:62px;font-size:24px}
+  body.step .controls svg{width:26px;height:26px}
+  body.step .controls .lb{font-size:14px}
+}
 </style>
 </head>
 <body>
@@ -152,6 +181,7 @@ body.running .go{pointer-events:none;opacity:.6}
     <button class="round" id="homeBtn" aria-label="もどる">🏠</button>
     <div class="label" id="label">1-1</div>
     <div class="topr">
+      <button class="round" id="earBtn" aria-label="もういちど きく">👂</button>
       <button class="round" id="hintBtn" aria-label="ヒント">💡</button>
       <button class="round" id="soundBtn" aria-label="おと">🔊</button>
     </div>
@@ -167,9 +197,9 @@ body.running .go{pointer-events:none;opacity:.6}
         <path d="M22 12h10a3 3 0 0 1 3 3v10a3 3 0 0 1-3 3H22z" fill="#5aa9ff" stroke="#4a3b2a" stroke-width="2"/>
       </g>
       <path d="M6 36h28" stroke="#4a3b2a" stroke-width="2" stroke-linecap="round" opacity=".35"/>
-    </svg></button>
+    </svg><span class="lb">ひとつ もどる</span></button>
     <button class="go" id="goBtn">▶ スタート</button>
-    <button class="round" id="clearBtn" aria-label="ぜんぶ けす">🗑️</button>
+    <button class="round" id="clearBtn" aria-label="ぜんぶ けす">🗑️<span class="lb">はじめから</span></button>
   </div>
   </div>
 </section>
@@ -295,6 +325,15 @@ let sel = -1, bad = -1;   // えらんでいる カード / まちがえた カ�
 let extra = [], justAdded = -1;   // ゴールの あとの あまった カード / いま ふえた カード
 function edited(){ bad = -1; extra = []; $('#undoBtn').classList.remove('pulse'); }
 
+/* さいしょの よみあげ（ワールドの 1ばんめで ながれる。👂 で いつでも きける） */
+function introText(){
+  if (W === 1) return 'きの ところは とおれないよ。みちを あるいて、ゴールまで いこう';
+  if (W === 2) return 'りんごを とってから、ゴールへ いこう';
+  if (isStep()) return 'やじるしを おして、ゴールまで いこう';
+  if (W === 3) return 'おなじ むきに なんども すすむ ときは、きいろい カードも つかってみよう';
+  return 'やじるしの カードを ならべて、スタートを おしてね';
+}
+
 function openStage(wi, si){
   W = wi; S = si; stage = WORLDS[wi].stages[si];
   grid = stage.map.map(r => r.split('')); apples = [];
@@ -307,9 +346,12 @@ function openStage(wi, si){
   $('#undoBtn').classList.remove('pulse');
   $('#label').textContent = `${wi+1}-${si+1}`;
   document.body.classList.toggle('step', isStep());
-  $('#goBtn').textContent = isStep() ? '▶ もういちど' : '▶ スタート';
+  $('#undoBtn').setAttribute('aria-label', isStep() ? 'ひとつ もどる' : '1まい けす');
+  $('#clearBtn').setAttribute('aria-label', isStep() ? 'はじめから' : 'ぜんぶ けす');
   show('game');
   buildBoard(); renderProg(); renderPalette(); resetChara(true);
+  misses = 0; nudgeOff(); armIdle();
+  if (si === 0 && wi < 3) speak(introText());
 }
 
 function buildBoard(){
@@ -327,6 +369,7 @@ function buildBoard(){
     const d = document.createElement('div');
     d.className = 'cell ' + (c === '#' ? 'wall' : 'path') + (c === 'S' ? ' start' : '');
     d.style.left = x * cell + 'px'; d.style.top = y * cell + 'px';
+    d.dataset.k = `${x}-${y}`;
     d.textContent = { '#':'🌳', G:'🏁', A:'🍎' }[c] || '';
     if (c === 'A') d.id = `a${x}-${y}`;
     board.appendChild(d);
@@ -340,6 +383,16 @@ function place(instant){
   if (instant) charaEl.style.transition = 'none';
   charaEl.style.transform = `translate(${pos.x * cell}px, ${pos.y * cell}px)`;
   if (instant) { charaEl.offsetHeight; charaEl.style.transition = ''; }
+  showNear(isStep() && !running);
+}
+/* いける ばしょだけを ひからせる（こたえの みちは おしえない） */
+function showNear(on){
+  $('#board').querySelectorAll('.near').forEach(c => c.classList.remove('near'));
+  if (!on) return;
+  Object.values(DIRS).forEach(([dx, dy]) => {
+    const c = $(`#board .cell.path[data-k="${pos.x + dx}-${pos.y + dy}"]`);
+    if (c) c.classList.add('near');
+  });
 }
 function face(d){ if (d === 'L') charaEl.firstChild.style.transform = 'scaleX(-1)'; if (d === 'R') charaEl.firstChild.style.transform = ''; }
 function resetChara(instant){
@@ -486,6 +539,7 @@ async function run(){
 /* うまく いかなかった とき：キャラは とまった ばしょに のこして、あしあとで ふりかえれる。
    つぎに ▶ を おすと スタートから やりなおす */
 async function fail(i, mark, words){
+  missed();
   sfx.bump(); speak(words); showBubble(mark);
   charaEl.classList.add('shake');
   if (i >= 0){ sel = i; bad = i; }   // ぶつかった カードを えらんだ じょうたいに
@@ -496,6 +550,7 @@ async function fail(i, mark, words){
 
 /* ゴールを とおりすぎた とき（じつぶつの ロボットと おなじく、カードは さいごまで うごく） */
 async function overshoot(g){
+  missed();
   tone(330, .2, 'triangle', .15); tone(262, .25, 'triangle', .12, .15);
   speak('あれ？ ゴールを とおりすぎちゃった'); showBubble('💨');
   if (g.t < g.n - 1){ sel = g.i; bad = g.i; }   // ×の かずが おおかった
@@ -537,7 +592,7 @@ function confetti(){
    ゴールしたら ならんだ カードで もういちど あるいて みせる */
 const STEP_MAX = 12;
 function isStep(){ return save.mode === 'step'; }
-function slotCount(){ return isStep() ? Math.min(STEP_MAX, Math.max(stage.slots, prog.length)) : stage.slots; }
+function slotCount(){ return isStep() ? prog.length : stage.slots; }
 let stepping = false;
 
 async function stepMove(d){
@@ -546,7 +601,7 @@ async function stepMove(d){
   const [dx, dy] = DIRS[d], nx = pos.x + dx, ny = pos.y + dy;
   face(d);
   if (ny < 0 || ny >= grid.length || nx < 0 || nx >= grid[0].length || grid[ny][nx] === '#'){
-    sfx.bump(); speak('そっちは いけないよ');
+    sfx.bump(); speak('そっちは いけないよ'); missed();
     charaEl.classList.remove('shake'); charaEl.offsetWidth; charaEl.classList.add('shake');
     setTimeout(() => charaEl.classList.remove('shake'), 500);
     return;
@@ -564,6 +619,7 @@ async function stepMove(d){
     if (taken.size < apples.length){ speak('りんごも とってね'); showBubble('🍎？'); return; }
     // ゴール！ → ならべた カードで もういちど
     speak('ゴール！ カードで もういちど あるいて みよう'); showBubble('🎉');
+    showNear(false);
     stepping = true;              // まっている あいだは うごかさない
     await sleep(2200);
     stepping = false;
@@ -621,8 +677,27 @@ function solve(){
   return null;
 }
 
+/* 3かい うまく いかないか、20びょう とまっていたら 💡 が ぴょこぴょこ うごく */
+let misses = 0, idleTimer, nudgeTimer;
+function nudgeOff(){ clearTimeout(nudgeTimer); $('#hintBtn').classList.remove('nudge'); }
+function nudge(){
+  nudgeOff(); $('#hintBtn').classList.add('nudge');
+  nudgeTimer = setTimeout(nudgeOff, 7000);
+}
+function missed(){ if (++misses >= 3){ misses = 0; nudge(); } }
+function armIdle(){
+  clearTimeout(idleTimer);
+  idleTimer = setTimeout(() => {
+    if (!$('#game').classList.contains('on')) return;
+    if (!running && !stepping && !$('#overlay').classList.contains('on')) nudge();
+    armIdle();
+  }, 20000);
+}
+document.addEventListener('pointerdown', armIdle);
+
 async function hint(){
-  if (running) return;
+  if (running || stepping) return;
+  misses = 0; nudgeOff();
   const dirs = solve(); if (!dirs) return;
   running = true; document.body.classList.add('running');
   sel = -1; bad = -1; renderProg(); resetChara(true);
@@ -662,6 +737,11 @@ async function hint(){
 
 /* ========== ボタン ========== */
 $('#hintBtn').onclick = hint;
+$('#earBtn').onclick = () => {
+  if (running || stepping) return;
+  if (!save.sound){ flash($('#soundBtn'), 'pulse'); return; }   // おとが きえている ことを しらせる
+  speak(introText());
+};
 $('#goBtn').onclick = run;
 // ⬅️ = えらんでいる カードを けす（えらんでいなければ さいごの 1まい）
 $('#undoBtn').onclick = () => {
@@ -681,7 +761,7 @@ $('#clearBtn').onclick = () => {
   prog = []; sel = -1; edited(); sfx.pi(); renderProg();
   if (isStep()) syncStep();
 };
-$('#homeBtn').onclick = () => { if (running) return; renderHome(); show('home'); };
+$('#homeBtn').onclick = () => { if (running || stepping) return; renderHome(); show('home'); };
 $('#ovHome').onclick = () => { $('#overlay').classList.remove('on'); renderHome(); show('home'); };
 $('#ovNext').onclick = () => { sfx.pi(); nextStage(); };
 function soundIcon(){ $('#soundBtn').textContent = save.sound ? '🔊' : '🔇'; }
